@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use these checks, please cite the paper they accompany."
+title: "graded-aut-14641: computational checks for graded automorphisms, reflections, Nakayama automorphisms and ozone groups of the double extension regular algebras of type (14641)"
+authors:
+  - family-names: "Gómez"
+    given-names: "James"
+    orcid: "https://orcid.org/0009-0002-3014-7129"
+  - family-names: "Venegas"
+    given-names: "Helbert"
+license: MIT
+repository-code: "https://github.com/jamesgomez-sys/graded-aut-14641"
+keywords:
+  - "Artin-Schelter regular algebras"
+  - "double Ore extensions"
+  - "graded automorphisms"
+  - "Nakayama automorphism"
+  - "ozone group"
+  - "polynomial identity algebras"
+preferred-citation:
+  type: article
+  title: "Graded automorphisms, reflections and Nakayama automorphisms of double extension regular algebras of type (14641)"
+  authors:
+    - family-names: "Gómez"
+      given-names: "James"
+      orcid: "https://orcid.org/0009-0002-3014-7129"
+    - family-names: "Venegas"
+      given-names: "Helbert"
+  status: in-preparation
+  year: 2026
