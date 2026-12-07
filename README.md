@@ -38,8 +38,37 @@ runs the same checks in the order of the paper, one section per script, and
 needs no installation: open it with the *Open in Colab* button above and
 choose *Runtime → Run all*. Its options are those of the scripts (`QUICK`,
 `SEED`, `VERBOSE`, `FAMILIES`). Its last sections print the relations of one
-family, compute in it with the PBW normal form, and run every check for that
-family alone.
+family, compute in it with the PBW normal form, run every check for that
+family alone, and compute one algebra at parameters chosen in a form (see
+below).
+
+### One algebra at chosen parameters
+
+`explore.py` computes the algebra of one of the 22 families of Section 11 at
+parameters you choose, with the method of check 08:
+
+```
+python explore.py G "p=z4, h=p^-1, f=1"
+python explore.py K "q=1, f=z3, h=1"
+python explore.py L "special=q=f=1, h=z4"
+python explore.py N                      # parameters of N, with examples
+```
+
+It prints the relations at that point; the center in the bidegrees (a, b)
+with a, b <= box and the algebra generators of the center found there; the
+ozone group (order, isomorphism type, intersection with the torus,
+generators), exact when the upper bound from the center meets the lower bound
+from normal elements; the Nakayama automorphism (Table 2), whether it lies in
+the ozone group and whether the algebra is Calabi–Yau; and the comparison with
+Table 7. The parameters are those of the sample points of check 08 (for
+instance (rho1, rho2) for M, O and P), and must be roots of unity of order at
+most 12 (except f in G): `zN` is a primitive N-th root of unity, `zN^k` its
+k-th power, `i` is `z4`, and multiples such as `-z3` or `2*z8^3` are allowed.
+Everything is computed over two primes; a coefficient is named (a fraction,
+a root of unity, or an element of Q(zeta_N) with small coefficients) only when
+the name gives the computed value at both primes, and is printed as `[n]`,
+its value in F_P, otherwise. The PI degree is not computed. The exit status
+is 0 when the ozone group is exact and agrees with Table 7.
 
 ## What is checked
 
@@ -137,6 +166,7 @@ zz14641/            library
   laurent.py        Laurent monomials for families with monomial relations
 checks/             the eight checks
 notebooks/          paper_checks.ipynb: the checks in the order of the paper (Colab)
+explore.py          one algebra of Section 11 at chosen parameters
 run_all.py          runs all checks and prints a summary
 logs/full_run.txt   output of the full run
 ```

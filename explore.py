@@ -1,0 +1,786 @@
+#!/usr/bin/env python3
+"""Properties of one PI algebra of type (14641) at chosen parameters.
+
+    python explore.py G "p=z4, h=p^-1, f=1"
+    python explore.py K "q=1, f=z3, h=1"
+    python explore.py L "special=q=f=1, h=z4"
+    python explore.py G                       # parameter names and examples for G
+
+The parameters of each family are those of Section 11 (the points of
+checks/check_08_ozone_groups.py): for instance M, O and P are given by
+(rho1, rho2) and N by (alpha, beta).  A value is written
+
+    zN      a primitive N-th root of unity zeta_N (N must divide 20160)
+    zN^k    zeta_N^k;   i = z4
+    2, -1/3, -z3, 2*z8^3   scalars, roots of unity and their multiples
+
+and h in D and G may also be 1, p, p^-1 or -p^-1.  All the roots of unity are
+powers of one generator of F_P^*, so z8^2 = z4.
+
+At that point the script computes, over F_P (P = 10100161): the relations of
+B; the center Z(B) in the bidegrees (a, b) with a, b <= box, with the algebra
+generators of Z(B) found there; the ozone group Oz(B) from its definition (an
+upper bound from the center and a lower bound from normal elements, as in
+check 08), with its order, isomorphism type, torus part and a generating set;
+and the Nakayama automorphism of Table 2.  Then it compares them with Table 7
+and the propositions of Section 11.
+
+Everything is computed again at a second prime.  An element of F_P is printed
+as a fraction, a root of unity zeta_N, a short combination of them, or an
+element of Q(zeta_N) with small coefficients (found by lattice reduction) only
+when the same expression gives the corresponding element at the second prime;
+otherwise it is printed as [n], its value in F_P.  The PI degree is not
+computed.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+import math
+from itertools import islice
+from math import gcd
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+for _d in (os.path.join(ROOT, "checks"), ROOT):
+    if _d not in sys.path:
+        sys.path.insert(0, _d)
+
+import numpy as np  # noqa: E402
+
+import check_08_ozone_groups as c8  # noqa: E402
+from zz14641 import ozone as oz  # noqa: E402
+from zz14641 import paper_data as PD  # noqa: E402
+from zz14641.families import FAMILIES, fp_eval  # noqa: E402
+from zz14641.fields import LARGE_PRIMES, PrimeField, rank_mod  # noqa: E402
+
+try:                                    # lattice reduction (SymPy >= 1.12)
+    from sympy import ZZ
+    from sympy.polys.matrices import DomainMatrix
+    if not hasattr(DomainMatrix, "lll"):
+        raise ImportError
+
+    def lll(rows):
+        dm = DomainMatrix([[ZZ(x) for x in r] for r in rows], (len(rows), len(rows[0])), ZZ)
+        return [[int(x) for x in r] for r in dm.lll().to_Matrix().tolist()]
+except ImportError:
+    lll = None
+
+SAMPLES = {}
+for _name, _spec, _ in c8.SAMPLES:
+    SAMPLES.setdefault(_name, []).append(_spec)
+SPECIALS = {n: sorted({s["special"] for s in v if "special" in s}, key=len, reverse=True)
+            for n, v in SAMPLES.items()}
+KEYS = {n: list(dict.fromkeys(k for s in v for k in s)) for n, v in SAMPLES.items()}
+DG_H = ("1", "p", "p^-1", "-p^-1")
+MAX_BOX = 20
+SUP = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+
+
+# ------------------------------------------------------------------ names of values
+
+def join_terms(terms):
+    out = " + ".join(t for t in terms if t != "0") or "0"
+    return out.replace("+ -", "- ")
+
+
+def coef_word(coef, word):
+    return word if coef == "1" else ("-" + word if coef == "-1" else f"{coef}·{word}")
+
+
+def _rt(n, d):
+    return str(n) if d == 1 else f"{n}/{d}"
+
+
+def _zt(n, k):
+    return f"ζ{n}" if k == 1 else f"ζ{n}^{k}"
+
+
+def cyc_text(M, d, e):
+    """(e_0 + e_1 zeta_M + ...)/d."""
+    terms = [(j, x) for j, x in enumerate(e) if x]
+    if len(terms) == 1:
+        j, x = terms[0]
+        g = gcd(x, d)
+        coef = _rt(x // g, d // g)
+        return coef if j == 0 else coef_word(coef, _zt(M, j))
+    inner = join_terms([str(x) if j == 0 else coef_word(str(x), _zt(M, j)) for j, x in terms])
+    return f"({inner})" if d == 1 else f"1/{d}·({inner})"
+
+
+def label_text(lab):
+    kind = lab[0]
+    if kind == "cyc":
+        return cyc_text(*lab[1:])
+    if kind == "rat":
+        return _rt(lab[1], lab[2])
+    if kind == "root":
+        return _zt(lab[1], lab[2])
+    if kind == "ratroot":
+        return coef_word(_rt(lab[1], lab[2]), _zt(lab[3], lab[4]))
+    if kind == "quad":
+        return "(" + join_terms([_rt(lab[1], lab[2]), coef_word(_rt(lab[3], lab[4]), f"ζ{lab[5]}")]) + ")"
+    n, k, an, ad, bn, bd, zn = lab[1:]
+    return _zt(n, k) + "·(" + join_terms([_rt(an, ad), coef_word(_rt(bn, bd), f"ζ{zn}")]) + ")"
+
+
+def eval_label(lab, F):
+    P = F.P
+
+    def r(n, d):
+        return n * F.inv(d) % P
+
+    def z(n, k=1):
+        return F.root_of_unity(n, k)
+
+    kind = lab[0]
+    if kind == "cyc":
+        M, d, e = lab[1:]
+        zM = F.root_of_unity(M)
+        return sum(x * pow(zM, j, P) for j, x in enumerate(e)) * F.inv(d) % P
+    if kind == "rat":
+        return r(lab[1], lab[2])
+    if kind == "root":
+        return z(lab[1], lab[2])
+    if kind == "ratroot":
+        return r(lab[1], lab[2]) * z(lab[3], lab[4]) % P
+    if kind == "quad":
+        return (r(lab[1], lab[2]) + r(lab[3], lab[4]) * z(lab[5])) % P
+    n, k, an, ad, bn, bd, zn = lab[1:]
+    return z(n, k) * (r(an, ad) + r(bn, bd) * z(zn)) % P
+
+
+class Namer:
+    """Candidate names of an element c of F_P: fractions, roots of unity zeta_N (N <= 24),
+    fractions times roots of unity, a + b zeta with zeta = zeta_3 or zeta_4, and roots of
+    unity times those, simplest first.  Small numbers have many names that happen to fit
+    in F_P, so a candidate is only a guess until it is checked at a second prime (Names)."""
+
+    def __init__(self, F):
+        P = self.P = F.P
+        self.rat = {}
+        for den in range(1, 13):
+            for num in range(-120, 121):
+                if num and gcd(num, den) == 1:
+                    self.rat.setdefault(num * F.inv(den) % P, (num, den))
+        self.root = {}
+        for n in range(3, 25):
+            if 20160 % n:
+                continue
+            for k in range(1, n):
+                if gcd(k, n) == 1:
+                    self.root.setdefault(F.root_of_unity(n, k), (n, k))
+        self.inv_roots = [(F.inv(v), nk) for v, nk in self.root.items()]
+        small = sorted(((num, den) for den in range(1, 13) for num in range(-60, 61)
+                        if num and gcd(num, den) == 1), key=lambda t: (abs(t[0]) + t[1], t))
+        self.small_b = [(num * F.inv(den) % P, (num, den)) for num, den in small]
+        self.tiny_b = [(v, nd) for v, nd in self.small_b if abs(nd[0]) <= 12 and nd[1] <= 6]
+        self.quad = [(F.root_of_unity(n), n) for n in (4, 3)]
+
+    def candidates(self, c):
+        P, rat = self.P, self.rat
+        c %= P
+        if c == 0:
+            yield ("rat", 0, 1)
+            return
+        if c in rat:
+            yield ("rat",) + rat[c]
+        if c in self.root:
+            yield ("root",) + self.root[c]
+        for vinv, nk in self.inv_roots:
+            r = rat.get(c * vinv % P)
+            if r is not None:
+                yield ("ratroot",) + r + nk
+        for z, zn in self.quad:
+            for b, bnd in self.small_b:
+                a = rat.get((c - b * z) % P)
+                if a is not None:
+                    yield ("quad",) + a + bnd + (zn,)
+        for vinv, nk in self.inv_roots:
+            cc = c * vinv % P
+            for z, zn in self.quad:
+                for b, bnd in self.tiny_b:
+                    a = rat.get((cc - b * z) % P)
+                    if a is not None:
+                        yield ("rootquad",) + nk + a + bnd + (zn,)
+
+
+def euler_phi(n):
+    out, m, p = n, n, 2
+    while p * p <= m:
+        if m % p == 0:
+            while m % p == 0:
+                m //= p
+            out -= out // p
+        p += 1
+    return out - out // m if m > 1 else out
+
+
+class Cyclotomic:
+    """Elements of Q(zeta_M) from their values at two primes.  The integer relation
+    d c = e_0 + e_1 zeta_M + ... + e_{m-1} zeta_M^{m-1} (m = phi(M)) modulo P1 P2 with the
+    smallest coefficients is found by lattice reduction.  It is accepted only when it is
+    so short that a lattice built from random values would contain one that short with
+    probability below fp_rate."""
+
+    def __init__(self, M, F1, F2, fp_rate=1e-7):
+        self.M, self.m = M, euler_phi(M)
+        self.P1, self.P2 = F1.P, F2.P
+        self.N = F1.P * F2.P
+        z1, z2 = F1.root_of_unity(M), F2.root_of_unity(M)
+        self.basis = [self.crt(pow(z1, j, F1.P), pow(z2, j, F2.P)) for j in range(self.m)]
+        k = self.m + 1
+        ball = math.pi ** (k / 2) / math.gamma(k / 2 + 1)
+        self.radius = (fp_rate * self.N / ball) ** (1 / k)
+        self.ok = lll is not None and self.m <= 8
+
+    def crt(self, a1, a2):
+        P1, P2 = self.P1, self.P2
+        return (a1 + P1 * ((a2 - a1) * pow(P1, -1, P2) % P2)) % (P1 * P2)
+
+    def label(self, c1, c2):
+        if not self.ok:
+            return None
+        N = self.N
+        w = [self.crt(c1 % self.P1, c2 % self.P2)] + [(-b) % N for b in self.basis]
+        k = len(w)
+        rows = [[int(i == j) for j in range(k)] + [N * w[i]] for i in range(k)]
+        rows.append([0] * k + [N * N])
+        best = None
+        for row in lll(rows):
+            if row[k] or not row[0]:
+                continue
+            norm = math.sqrt(sum(x * x for x in row[:k]))
+            if norm <= self.radius and (best is None or norm < best[0]):
+                best = (norm, row[:k])
+        if best is None:
+            return None
+        v = best[1] if best[1][0] > 0 else [-x for x in best[1]]
+        g = 0
+        for x in v:
+            g = gcd(g, x)
+        v = [x // g for x in v]
+        return ("cyc", self.M, v[0], tuple(v[1:]))
+
+
+def field_order(name, spec, F):
+    """M such that the coefficients at this point lie in Q(zeta_M): the parameters given
+    are roots of unity, and h is a square root in E, F, I, J (of s/2, with s/2 = s (z8 +
+    z8^-1)^-2) and in T, U (of zeta/4)."""
+    M = 1
+    for k, v in spec.items():
+        if k == "special" or isinstance(v, str):
+            continue
+        o = F.order(F.root_of_unity(*v) if isinstance(v, tuple) else v % F.P)
+        if o <= 24:
+            M = M * o // gcd(M, o)
+    if name in ("E", "F", "I", "J"):
+        M = 2 * M * 8 // gcd(2 * M, 8)
+    elif name in ("T", "U"):
+        M = 2 * M
+    return M
+
+
+class MatchedField(PrimeField):
+    """F_P whose square roots agree at the two primes.  Some points of Section 11 take a
+    square root (h from s = 2h^2 in E and J, for instance).  At the first prime the names
+    that fit each root are recorded; at the second prime the root given by one of these
+    names is taken, so that both primes compute with the same algebraic number."""
+
+    def __init__(self, P, recorded=None):
+        super().__init__(P)
+        self.recorded, self.log, self.namer = recorded, [], None
+
+    def sqrt(self, a):
+        r = super().sqrt(a)
+        k = len(self.log)
+        if r and self.recorded is not None and k < len(self.recorded):
+            for lab in self.recorded[k]:
+                try:
+                    c = eval_label(lab, self)
+                except ValueError:
+                    continue
+                if c * c % self.P == a % self.P:
+                    r = c
+                    break
+        if r and self.namer is not None:
+            self.log.append(list(islice(self.namer.candidates(r), 200)))
+        else:
+            self.log.append([])
+        return r
+
+
+class Names:
+    """Names checked at a second prime: c1 in F_P1 gets a name only when the same name
+    gives c2, the same quantity computed in F_P2; otherwise it is printed as [c1]."""
+
+    def __init__(self, F1, F2, M=1):
+        self.F1, self.F2, self.namer = F1, F2, Namer(F1)
+        self.cyclo = Cyclotomic(M, F1, F2)
+        self.cache, self.first = {}, {}
+
+    def _value2(self, lab):
+        try:
+            return eval_label(lab, self.F2)
+        except ValueError:
+            return None
+
+    def label(self, c1, c2):
+        key = (c1 % self.F1.P, c2 % self.F2.P)
+        if key not in self.cache:
+            lab = next((lab for lab in self.namer.candidates(key[0])
+                        if self._value2(lab) == key[1]), None)
+            if lab is None:
+                lab = self.cyclo.label(*key)
+            self.cache[key] = lab
+        return self.cache[key]
+
+    def __call__(self, c1, c2):
+        c1 %= self.F1.P
+        if c1 == 0:
+            return "0"
+        if c2 is None:                      # nothing to check against
+            return {1: "1", self.F1.P - 1: "-1"}.get(c1, f"[{c1}]")
+        lab = self.label(c1, c2)
+        return label_text(lab) if lab is not None else f"[{c1}]"
+
+    def times(self, c1, c2, word):
+        name = self(c1, c2)
+        return "0" if name == "0" else coef_word(name, word)
+
+    def group_element(self, g1, keys2):
+        """Names of the entries of g1 = (alpha, beta), or None.  The element of the group
+        at the second prime that corresponds to g1 is not known, so the names are accepted
+        when the simplest names of the entries give an element of that group."""
+        P1 = self.F1.P
+        flat = [int(x) % P1 for m in g1 for x in np.asarray(m).reshape(-1)]
+        labs = []
+        for x in flat:
+            if x not in self.first:
+                self.first[x] = next(self.namer.candidates(x), None)
+            labs.append(self.first[x])
+        if any(lab is None for lab in labs):
+            return None
+        vals = [self._value2(lab) for lab in labs]
+        if None in vals:
+            return None
+        g2 = (np.array(vals[:4], dtype=np.int64).reshape(2, 2),
+              np.array(vals[4:], dtype=np.int64).reshape(2, 2))
+        return [label_text(lab) for lab in labs] if oz.key_bd(g2) in keys2 else None
+
+    def match_element(self, g1, gi, S2):
+        """Names of the entries of g1 found through the element of the group at the second
+        prime that corresponds to it: one in the same class of Gamma whose entries,
+        paired with those of g1, all have names (Names.label, so possibly in Q(zeta_M))."""
+        P1, P2 = self.F1.P, self.F2.P
+        x = [int(v) % P1 for m in g1 for v in np.asarray(m).reshape(-1)]
+        exact = {}
+        for xi in x:
+            if xi in self.namer.rat or xi in self.namer.root:
+                exact[xi] = self._value2(next(self.namer.candidates(xi)))
+        for a2, b2, gi2 in S2 or ():
+            if gi2 != gi:
+                continue
+            y = [int(v) % P2 for m in (a2, b2) for v in np.asarray(m).reshape(-1)]
+            if any((xi == 0) != (yi == 0) or (xi in exact and exact[xi] != yi)
+                   for xi, yi in zip(x, y)):
+                continue
+            labs = [("rat", 0, 1) if xi == 0 else self.label(xi, yi) for xi, yi in zip(x, y)]
+            if None not in labs:
+                return [label_text(lab) for lab in labs]
+        return None
+
+    def group_element_text(self, g1, keys2, gi=None, S2=None):
+        texts = self.group_element(g1, keys2)
+        if texts is None and gi is not None:
+            texts = self.match_element(g1, gi, S2)
+        if texts is None:
+            P1 = self.F1.P
+            texts = [{0: "0", 1: "1", P1 - 1: "-1"}.get(int(x) % P1, f"[{int(x) % P1}]")
+                     for m in g1 for x in np.asarray(m).reshape(-1)]
+        return bd_string(texts)
+
+
+def bd_string(texts):
+    """texts: the 8 entries of (alpha, beta), row by row (u(x_s) = sum_t U_st x_t)."""
+    def img(tx, row, names):
+        return join_terms([coef_word(tx[2 * row + t], names[t]) for t in range(2)
+                           if tx[2 * row + t] != "0"])
+    a, b = texts[:4], texts[4:]
+    xs, ys = ("x1", "x2"), ("y1", "y2")
+    return f"({img(a, 0, xs)}, {img(a, 1, xs)} | {img(b, 0, ys)}, {img(b, 1, ys)})"
+
+
+def monomial(e):
+    names = ("x1", "x2", "y1", "y2")
+    return "".join(n + (str(k).translate(SUP) if k > 1 else "") for n, k in zip(names, e) if k)
+
+
+def element(names, elem1, elem2, maxterms=6):
+    """An element given as {exponent: coefficient} at the first prime, with the same
+    element at the second prime (or None), as a sum of at most maxterms terms."""
+    items = sorted(elem1.items(), reverse=True)
+    terms = [names.times(c, None if elem2 is None else elem2.get(e, 0), monomial(e))
+             for e, c in items[:maxterms]]
+    s = join_terms(terms)
+    return s + (f" + … ({len(items)} terms)" if len(items) > maxterms else "")
+
+
+# ------------------------------------------------------------------ parameters
+
+VALUE = re.compile(r"^([+-])?(?:(\d+)(?:/(\d+))?\*?)?(?:z(\d+)(?:\^(-?\d+))?|(i))?$")
+
+
+def parse_value(text, F):
+    t = text.replace(" ", "").replace("ζ", "z")
+    m = VALUE.match(t)
+    if not m or not t or not (m.group(2) or m.group(4) or m.group(6)):
+        raise ValueError(f"cannot read the value {text!r} (use zN, zN^k, i, or fractions)")
+    sign, num, den, n, k, iflag = m.groups()
+    P = F.P
+    v = int(num) if num else 1
+    if den:
+        if int(den) % P == 0:
+            raise ValueError(f"division by zero in {text!r}")
+        v = v * F.inv(int(den)) % P
+    if iflag:
+        n, k = "4", "1"
+    if n:
+        n, kk = int(n), int(k) if k else 1
+        if 20160 % n:
+            raise ValueError(f"zeta_{n} is not available: use N dividing 20160")
+        v = v * F.root_of_unity(n, kk % n) % P
+    return (-v) % P if sign == "-" else v % P
+
+
+def parse_params(name, text, F):
+    """'p=z4, h=p^-1, f=1' -> spec for check_08.build."""
+    spec, rest = {}, text
+    m = re.search(r"special\s*=\s*", rest)
+    if m:
+        tail = rest[m.end():].replace(" ", "")
+        for s in SPECIALS.get(name, []):
+            if tail.startswith(s.replace(" ", "")):
+                spec["special"] = s
+                rest = rest[:m.start()] + tail[len(s.replace(" ", "")):]
+                break
+        else:
+            raise ValueError(f"{name}: the special members are {SPECIALS.get(name) or 'none'}")
+    for tok in re.split(r"[,;\s]+", rest.strip()):
+        if not tok:
+            continue
+        if "=" not in tok:
+            raise ValueError(f"expected name=value, got {tok!r}")
+        key, val = (s.strip() for s in tok.split("=", 1))
+        if key not in KEYS[name]:
+            raise ValueError(f"{name} has no parameter {key!r}")
+        if name in ("D", "G") and key == "h" and val in DG_H:
+            spec[key] = val
+        else:
+            spec[key] = parse_value(val, F)
+    return spec
+
+
+def check_values(name, spec, F, max_order=12):
+    """The parameters of Section 11 are roots of unity at the PI points (f in G is free)."""
+    for k, v in spec.items():
+        if k == "special" or isinstance(v, str):
+            continue
+        val = F.root_of_unity(*v) if isinstance(v, tuple) else v % F.P
+        if val == 0:
+            raise ValueError(f"{k} must be nonzero")
+        if name == "G" and k == "f":
+            continue
+        o = F.order(val)
+        if o > max_order:
+            raise ValueError(f"{k} is not a root of unity of order <= {max_order}; this tool "
+                             f"works at the PI points of Section 11, where these parameters "
+                             f"are roots of unity")
+
+
+def spec_text(spec):
+    parts = []
+    for k, v in spec.items():
+        if isinstance(v, tuple):
+            n, kk = v
+            v = "1" if n == 1 else ("-1" if n == 2 else (f"z{n}" if kk == 1 else f"z{n}^{kk}"))
+        parts.append(f"{k}={v}")
+    return ", ".join(parts)
+
+
+def usage(name):
+    print(f"parameters of {name}: {', '.join(KEYS[name])}")
+    print("examples (the sample points of check 08):")
+    for s in SAMPLES[name]:
+        print(f"    {spec_text(s)}")
+
+
+# ------------------------------------------------------------------ groups and centers
+
+def invariant_factors(orders):
+    """Invariant factors of a finite abelian group from the orders of its elements."""
+    n = len(orders)
+    primes, m, d = [], n, 2
+    while d * d <= m:
+        if m % d == 0:
+            primes.append(d)
+            while m % d == 0:
+                m //= d
+        d += 1
+    if m > 1:
+        primes.append(m)
+    parts = {}
+    for pr in primes:
+        full = 1
+        while n % (full * pr) == 0:
+            full *= pr
+        logs, k = [0], 1
+        while True:
+            cnt = sum(1 for o in orders if pr ** k % o == 0)
+            e = 0
+            while cnt % pr == 0 and cnt > 1:
+                cnt //= pr
+                e += 1
+            logs.append(e)
+            if pr ** e == full:
+                break
+            k += 1
+        ge = [logs[j] - logs[j - 1] for j in range(1, len(logs))]
+        exps = []
+        for j, cnt_ge in enumerate(ge):
+            exps += [j + 1] * (cnt_ge - (ge[j + 1] if j + 1 < len(ge) else 0))
+        parts[pr] = sorted(exps, reverse=True)
+    width = max((len(v) for v in parts.values()), default=0)
+    out = []
+    for j in range(width):
+        f = 1
+        for pr, ex in parts.items():
+            if j < len(ex):
+                f *= pr ** ex[j]
+        out.append(f)
+    return sorted(out)
+
+
+def center_generators(ob):
+    """Algebra generators of Z(B) in the bidegrees of the box, taken among the rows of
+    the reduced bases of the components (so the choice is canonical)."""
+    bg, P = ob.bg, ob.P
+    span = {(0, 0): [np.array([1], dtype=np.int64)]}
+    gens = []
+    for (a, b) in sorted(ob.center, key=lambda ab: (ab[0] + ab[1], ab)):
+        basis = []
+        for ga, gb, gv in gens:
+            rest = (a - ga, b - gb)
+            for s in span.get(rest, []):
+                basis.append(bg.mul((ga, gb, gv), (rest[0], rest[1], s))[2] % P)
+        r = rank_mod(np.array(basis), P) if basis else 0
+        for row in ob.center[(a, b)]:
+            r2 = rank_mod(np.array(basis + [row]), P)
+            if r2 > r:
+                basis, r = basis + [row], r2
+                gens.append((a, b, row % P))
+        span[(a, b)] = list(ob.center[(a, b)])
+    return gens
+
+
+def named_generators(elems, P, nm, keys2):
+    """A small generating set, greedy as oz.generating_set, but taking first the elements
+    whose entries have names (see Names.group_element), then those of larger order."""
+    key = oz.key_bd
+    named = {key(g): nm.group_element(g, keys2) is not None for g in elems}
+    order = {key(g): oz.order_of(g, P) for g in elems}
+    gens, sub = [], {key((np.eye(2, dtype=np.int64),) * 2)}
+    for g in sorted(elems, key=lambda g: (not named[key(g)], -order[key(g)])):
+        if key(g) in sub:
+            continue
+        gens.append(g)
+        sub = {key(x) for x in oz.generate(gens, P)}
+        if len(sub) == len(elems):
+            break
+    return gens
+
+
+def ozone_box(name, pt, E, C, box0, max_box=MAX_BOX, lower=True):
+    """The loop of check 08: enlarge the box until the two bounds meet.  With
+    lower=False only the center and the upper bound are computed, in the box box0."""
+    reps = C.gamma_reps(E["gens"], pt)
+    box = box0
+    while True:
+        ob = oz.OzoneBox(FAMILIES[name], pt, C.F, E["weights"], reps, box)
+        ob.compute_center()
+        try:
+            S = ob.upper_bound()
+        except ValueError:
+            S = None
+        H = None
+        if not lower:
+            return ob, S, H
+        if S is not None and len(S) <= 20000:
+            found, H = ob.realize(S, 2 * box, nbox=box)
+            if H == {oz.key_bd((a, b)) for a, b, _ in S}:
+                return ob, S, H
+        if box + 4 > max_box:
+            return ob, S, H
+        box += 4
+
+
+# ------------------------------------------------------------------ main
+
+def explore(name, params="", primes=LARGE_PRIMES[:2], show_center=True):
+    name = name.strip().upper()
+    if name not in SAMPLES:
+        print(f"{name}: not one of the 22 PI families of Section 11 "
+              f"({', '.join(sorted(SAMPLES))}).")
+        return None
+    F1, F2 = MatchedField(primes[0]), MatchedField(primes[1])
+    C1, C2 = c8.Ctx(F1), c8.Ctx(F2)
+    if not params.strip():
+        spec1 = spec2 = dict(SAMPLES[name][0])
+        print(f"No parameters given: the first sample point of {name} is used.")
+        usage(name)
+        print()
+    else:
+        try:
+            spec1 = parse_params(name, params, F1)
+            spec2 = parse_params(name, params, F2)
+            check_values(name, spec1, F1)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            usage(name)
+            return None
+    nm = Names(F1, F2, field_order(name, spec1, F1))
+    F1.namer = nm.namer
+    try:
+        pt1, E1 = c8.build(name, spec1, C1)
+        F2.recorded = list(F1.log)
+        pt2, E2 = c8.build(name, spec2, C2)
+    except KeyError as exc:
+        print(f"Error: missing parameter {exc}.")
+        usage(name)
+        return None
+    fam = FAMILIES[name]
+    P1, P2 = F1.P, F2.P
+
+    # ---- the point and the relations -------------------------------------------------
+    shown = ", ".join(f"{k} = {v}" if isinstance(v, str)
+                      else f"{k} = {nm(C1.val(v), C2.val(spec2[k]))}" for k, v in spec1.items())
+    print(f"Family {name} at {shown}")
+    print(f"(over F_{P1}, checked at F_{P2}; ζN is a fixed primitive N-th root of unity, all "
+          f"of them powers of one generator, so ζ8² = ζ4; [n] is an element of F_{P1} "
+          f"without a short name)")
+    print("  parameters of B: " + ", ".join(f"{s} = {nm(v, pt2[s])}" for s, v in pt1.items()))
+    bad = [f"{mp} = 0" for s, mp in fam.minpoly.items() if fp_eval(mp, pt1, P1)] + \
+          [f"{e} ≠ 0" for e in fam.nonzero if not fp_eval(e, pt1, P1)]
+    bad = [b.replace("**", "^") for b in bad]
+    if bad:
+        print("  This point is not in the family: it violates " + "; ".join(bad))
+        return None
+
+    def coef(expr, word):
+        return nm.times(fp_eval(expr, pt1, P1), fp_eval(expr, pt2, P2), word)
+
+    print("Relations:")
+    print("  x2x1 = " + join_terms([coef(fam.Q[0], "x1x2"), coef(fam.Q[1], "x1²")]))
+    print("  y2y1 = " + join_terms([coef(fam.P[0], "y1y2"), coef(fam.P[1], "y1²")]))
+    for i in (1, 2):
+        for s in (1, 2):
+            terms = [coef(fam.a(i, j, s, t), f"x{t}y{j}") for j in (1, 2) for t in (1, 2)]
+            print(f"  y{i}x{s} = {join_terms(terms)}")
+
+    # ---- center and ozone group (as in check 08), at both primes ----------------------
+    if E1.get("box", 0) > MAX_BOX:
+        print(f"\nThe roots of unity at this point have large order (box {E1['box']} > {MAX_BOX}); "
+              f"choose orders <= 12.")
+        return None
+    ob, S, H = ozone_box(name, pt1, E1, C1, max(E1["box"], 6))
+    ob2, S2, _ = ozone_box(name, pt2, E2, C2, ob.box, lower=False)
+    print(f"\nCenter Z(B) in the bidegrees (a, b) with a, b <= {ob.box}:")
+    nz = sorted(ob.center)
+    print("  nonzero in " + ", ".join(f"{ab}:{ob.center[ab].shape[0]}" for ab in nz)
+          if nz else "  only the scalars")
+    if show_center and nz:
+        cg1 = center_generators(ob)
+        cg2 = center_generators(ob2)
+        aligned = [(a, b) for a, b, _ in cg1] == [(a, b) for a, b, _ in cg2]
+        print(f"  algebra generators found there ({len(cg1)}):")
+        for idx, (a, b, v) in enumerate(cg1[:12]):
+            e2 = ob2.bg.from_vec(a, b, cg2[idx][2]) if aligned else None
+            print(f"    ({a},{b})  {element(nm, ob.bg.from_vec(a, b, v), e2)}")
+        if len(cg1) > 12:
+            print(f"    … and {len(cg1) - 12} more")
+    if S is None or len(S) > 20000:
+        print("\nThe center found in this box does not cut out a finite group of graded "
+              "automorphisms: the point may not be PI, or a larger box is needed.")
+        return None
+    keys1 = {oz.key_bd((a, b)) for a, b, _ in S}
+    keys2 = {oz.key_bd((a, b)) for a, b, _ in S2} if S2 is not None else set()
+    exact = H == keys1
+    elems = [(a, b) for a, b, _ in S]
+    inv = invariant_factors([oz.order_of(g, P1) for g in elems])
+    print("\nOzone group Oz(B):")
+    if exact:
+        print(f"  |Oz(B)| = {len(S)}  (upper bound from the center = group generated by "
+              f"conjugations by normal elements, box {ob.box})")
+    else:
+        print(f"  {len(H or ())} <= |Oz(B)| <= {len(S)}: the bounds did not meet up to box {ob.box}")
+    print(f"  at the second prime the upper bound has {len(keys2)} element{'s' * (len(keys2) != 1)}")
+    print("  type: " + (" × ".join(f"C{k}" for k in inv) if len(S) > 1 else "trivial"))
+    tor = [g for g, (_, _, gi) in zip(elems, S) if gi == 0]
+    print(f"  Oz ∩ T: {len(tor)} element{'s' * (len(tor) > 1)} (Lemma 11.2: [Z^r : Λ_Z] = "
+          f"{ob.torus_index()}), classes of Γ met: {len({gi for *_, gi in S})}")
+    if len(S) > 1:
+        print("  generators:")
+        cls = {oz.key_bd((a, b)): gi for a, b, gi in S}
+        for g in named_generators(elems, P1, nm, keys2):
+            text = nm.group_element_text(g, keys2, cls[oz.key_bd(g)], S2)
+            print(f"    {text}   (order {oz.order_of(g, P1)})")
+    if not E1.get("restricted"):
+        Nx, Ny = PD.NAKAYAMA[name][2], PD.NAKAYAMA[name][3]
+
+        def nak(pt, P):
+            return (np.array([[fp_eval(Nx[i, j], pt, P) for j in range(2)] for i in range(2)], dtype=np.int64),
+                    np.array([[fp_eval(Ny[i, j], pt, P) for j in range(2)] for i in range(2)], dtype=np.int64))
+
+        nu1, nu2 = nak(pt1, P1), nak(pt2, P2)
+        texts = [nm(int(x), int(y)) for m1, m2 in zip(nu1, nu2)
+                 for x, y in zip(m1.reshape(-1), m2.reshape(-1))]
+        ident = oz.key_bd(nu1) == oz.key_bd((np.eye(2, dtype=np.int64),) * 2)
+        print(f"\nNakayama automorphism (Table 2): {bd_string(texts)}")
+        print(f"  in Oz(B) (Prop 11.7): {'yes' if oz.key_bd(nu1) in keys1 else 'NO'};  "
+              f"B is {'' if ident else 'not '}Calabi-Yau at this point")
+
+    # ---- comparison with the paper ----------------------------------------------------
+    print(f"\nThe paper at this point ({E1['ref']}{', ' + E1['label'] if E1.get('label') else ''}):")
+    ok = len(S) == E1["order"]
+    print(f"  |Oz(B)| = {E1['order']} (Table 7): {'agrees' if ok else 'DIFFERS'}")
+    if E1.get("type"):
+        t_ok = oz.same_abelian_type(elems, P1, E1["type"])
+        print(f"  type {' × '.join('C' + str(k) for k in E1['type'])}: {'agrees' if t_ok else 'DIFFERS'}")
+    if E1.get("remark_K") is not None:
+        print(f"  after Prop 11.30, |Oz(K(1,f,1))| = {E1['remark_K']}: "
+              f"{'agrees' if len(S) == E1['remark_K'] else 'DIFFERS'}")
+    if E1.get("remark_DG") is not None:
+        print(f"  Remark 11.21: |Oz| = {E1['remark_DG']}: "
+              f"{'agrees' if len(S) == E1['remark_DG'] else 'DIFFERS'}")
+    return {"order": len(S), "type": inv, "exact": exact, "paper_order": E1["order"],
+            "second_prime_order": len(keys2)}
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        print(__doc__)
+        print("families:", ", ".join(sorted(SAMPLES)))
+        return 0
+    name = argv[0]
+    params = " ".join(argv[1:])
+    if not params and name.strip().upper() in SAMPLES:
+        usage(name.strip().upper())
+        return 0
+    res = explore(name, params)
+    return 0 if res and res["exact"] and res["order"] == res["paper_order"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
