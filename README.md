@@ -6,6 +6,8 @@ Computational checks for the paper
 > *Graded automorphisms, reflections and Nakayama automorphisms of double
 > extension regular algebras of type (14641)*, 2026 (in preparation).
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/jamesgomez-sys/graded-aut-14641/blob/main/notebooks/paper_checks.ipynb)
+
 The paper studies the 26 families A–Z of double extension regular algebras of
 type (14641) of Zhang and Zhang, over an algebraically closed field of
 characteristic zero. This repository recomputes the tables of the paper and
@@ -28,6 +30,16 @@ Every script in `checks/` can also be run alone. Options common to all of them:
 `--families S,Q,R` (a subset of the families). The output of a full run is in
 [`logs/full_run.txt`](logs/full_run.txt). The full run performs 4336
 checks with no failure.
+
+### In the browser
+
+The notebook [`notebooks/paper_checks.ipynb`](notebooks/paper_checks.ipynb)
+runs the same checks in the order of the paper, one section per script, and
+needs no installation: open it with the *Open in Colab* button above and
+choose *Runtime → Run all*. Its options are those of the scripts (`QUICK`,
+`SEED`, `VERBOSE`, `FAMILIES`). Its last sections print the relations of one
+family, compute in it with the PBW normal form, and run every check for that
+family alone.
 
 ## What is checked
 
@@ -124,6 +136,7 @@ zz14641/            library
   ozone.py          upper and lower bounds for ozone groups
   laurent.py        Laurent monomials for families with monomial relations
 checks/             the eight checks
+notebooks/          paper_checks.ipynb: the checks in the order of the paper (Colab)
 run_all.py          runs all checks and prints a summary
 logs/full_run.txt   output of the full run
 ```
