@@ -1,12 +1,25 @@
 cff-version: 1.2.0
 message: "If you use these checks, please cite the paper they accompany."
 title: "graded-aut-14641: computational checks for graded automorphisms, reflections, Nakayama automorphisms and ozone groups of the double extension regular algebras of type (14641)"
+type: software
+abstract: >-
+  Python code that recomputes the tables and the computational statements of
+  the paper "Graded automorphisms, reflections and Nakayama automorphisms of
+  double extension regular algebras of type (14641)" for the 26 families of
+  Zhang and Zhang: PBW bases and Hilbert series, traces and quasi-reflections,
+  Nakayama automorphisms, degree-zero derivations, graded automorphism groups,
+  and ozone groups at sample PI points. It includes a Colab notebook that runs
+  the checks in the order of the paper and computes, at chosen parameters, the
+  relations, the center, the ozone group, the Nakayama automorphism and the PI
+  degree of an algebra of the 22 families with PI points.
 authors:
   - family-names: "Gómez"
     given-names: "James"
     orcid: "https://orcid.org/0009-0002-3014-7129"
+    affiliation: "Universidad Pedagógica y Tecnológica de Colombia"
   - family-names: "Venegas"
     given-names: "Helbert"
+    affiliation: "Universidad Militar Nueva Granada"
 license: MIT
 repository-code: "https://github.com/jamesgomez-sys/graded-aut-14641"
 keywords:
