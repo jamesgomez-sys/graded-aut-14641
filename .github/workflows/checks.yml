@@ -28,6 +28,21 @@ jobs:
       - run: python run_all.py --quick --quiet
       - run: python explore.py G "p=z4, h=p^-1, f=1"
       - run: python explore.py M "rho1=z8, rho2=1"
+      - name: notebook panel, without a browser
+        run: |
+          python -m pip install ipywidgets
+          python - <<'EOF'
+          import sys
+          sys.path.insert(0, ".")
+          import explore_panel as xp
+          p = xp.Panel("G")
+          p.run(); p.add()
+          p.family.value = "L"; p.member.value = "q=f=1"; p.run(); p.add()
+          p.family.value = "M"; p.run(); p.add()
+          assert len(p.rows) == 3 and all(r["agrees"] == "yes" for r in p.rows), p.rows
+          print(p.export())
+          print(len(xp.report_html(p.current)), "characters of report")
+          EOF
 
   full:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}

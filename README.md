@@ -37,10 +37,14 @@ The notebook [`notebooks/paper_checks.ipynb`](notebooks/paper_checks.ipynb)
 runs the same checks in the order of the paper, one section per script, and
 needs no installation: open it with the *Open in Colab* button above and
 choose *Runtime → Run all*. Its options are those of the scripts (`QUICK`,
-`SEED`, `VERBOSE`, `FAMILIES`). Its last sections print the relations of one
-family, compute in it with the PBW normal form, run every check for that
-family alone, and compute one algebra at parameters chosen in a form (see
-below).
+`SEED`, `VERBOSE`, `FAMILIES`). It opens with a catalogue of the 26 families
+(parameters, PI points, Calabi–Yau members, the group Γ). After the checks it
+prints the relations of one family and runs every check for that family alone;
+its last sections are interactive (see below): a form that computes one algebra
+at chosen parameters, a panel with menus and buttons (choose a family and an
+example, edit the parameters, press *Compute*, collect several points in a
+comparison table and export it as CSV), and a cell for computations of your own
+in the algebra at a chosen point.
 
 ### One algebra at chosen parameters
 
@@ -67,8 +71,22 @@ k-th power, `i` is `z4`, and multiples such as `-z3` or `2*z8^3` are allowed.
 Everything is computed over two primes; a coefficient is named (a fraction,
 a root of unity, or an element of Q(zeta_N) with small coefficients) only when
 the name gives the computed value at both primes, and is printed as `[n]`,
-its value in F_P, otherwise. The PI degree is not computed. The exit status
-is 0 when the ozone group is exact and agrees with Table 7.
+its value in F_P, otherwise. For D and G it also gives the PI degree,
+√[Z^4 : Λ] with Λ the central lattice of the quantum torus of Lemma 11.19,
+and the rank over the center; for the other families the PI degree is not
+computed. The exit status is 0 when the ozone group is exact and agrees with
+Table 7.
+
+In a notebook, `explore_panel.py` shows the same data as a page and adds the
+panel (it needs `ipywidgets`, which Colab has):
+
+```python
+import explore, explore_panel
+explore_panel.show("G", "p=z4, h=p^-1, f=1")     # the report as a page
+explore_panel.open_panel()                         # menus, Compute, comparison, CSV
+pt = explore.point("K", "q=1, f=z3, h=1")          # the algebra, for your own products
+x1, x2, y1, y2 = pt.gens; print(y2 * x2, pt.is_central(x1))
+```
 
 ## What is checked
 
@@ -167,6 +185,7 @@ zz14641/            library
 checks/             the eight checks
 notebooks/          paper_checks.ipynb: the checks in the order of the paper (Colab)
 explore.py          one algebra of Section 11 at chosen parameters
+explore_panel.py    its report as a page, the interactive panel, the catalogue
 run_all.py          runs all checks and prints a summary
 logs/full_run.txt   output of the full run
 ```

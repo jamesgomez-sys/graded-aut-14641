@@ -29,16 +29,22 @@ Everything is computed again at a second prime.  An element of F_P is printed
 as a fraction, a root of unity zeta_N, a short combination of them, or an
 element of Q(zeta_N) with small coefficients (found by lattice reduction) only
 when the same expression gives the corresponding element at the second prime;
-otherwise it is printed as [n], its value in F_P.  The PI degree is not
-computed.
+otherwise it is printed as [n], its value in F_P.  The PI degree is given for
+D and G, by the lattice of the quantum torus of Lemma 11.19; for the other
+families it is not computed.
+
+From Python: compute(name, params) returns a Result (print_report writes it,
+explore_panel renders it in a notebook), and point(name, params) gives the
+algebra at that point for computations of your own.
 """
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
-import math
+import time
 from itertools import islice
 from math import gcd
 
@@ -509,11 +515,19 @@ def spec_text(spec):
     return ", ".join(parts)
 
 
+def usage_text(name):
+    lines = [f"parameters of {name}: {', '.join(KEYS[name])}",
+             "examples (the sample points of check 08):"]
+    return "\n".join(lines + [f"    {spec_text(s)}" for s in SAMPLES[name]])
+
+
 def usage(name):
-    print(f"parameters of {name}: {', '.join(KEYS[name])}")
-    print("examples (the sample points of check 08):")
-    for s in SAMPLES[name]:
-        print(f"    {spec_text(s)}")
+    print(usage_text(name))
+
+
+def type_text(factors):
+    """mu_2 x mu_6 x mu_6 for the invariant factors [2, 6, 6]."""
+    return " × ".join(f"μ{k}" for k in factors) if factors else "trivial"
 
 
 # ------------------------------------------------------------------ groups and centers
@@ -625,30 +639,75 @@ def ozone_box(name, pt, E, C, box0, max_box=MAX_BOX, lower=True):
         box += 4
 
 
-# ------------------------------------------------------------------ main
+# ------------------------------------------------------------------ one point
 
-def explore(name, params="", primes=LARGE_PRIMES[:2], show_center=True):
+class Result:
+    """What compute() finds at one point.  print_report() writes it as text and
+    explore_panel.report_html() as a page."""
+
+    def __init__(self, family, params):
+        self.family, self.params = family, params
+        self.ok, self.error, self.messages, self.usage = False, None, [], None
+        self.title, self.given, self.point, self.relations = "", [], [], []
+        self.primes = ()
+        self.box, self.center_dims, self.center_gens, self.center_gens_total = None, {}, [], 0
+        self.oz = {}
+        self.generators, self.elements = [], None
+        self.nakayama, self.nak_in_oz, self.calabi_yau = None, None, None
+        self.pi_degree, self.rank = None, None
+        self.paper_ref, self.paper = "", []
+        self.seconds = 0.0
+
+    @property
+    def agrees(self):
+        return bool(self.paper) and all(ok for *_, ok in self.paper)
+
+    def summary(self):
+        """One row of a comparison table."""
+        oz_ = self.oz
+        return {
+            "family": self.family,
+            "parameters": self.params.strip() or "(first sample)",
+            "|Oz(B)|": oz_.get("order", "—"),
+            "Oz(B)": type_text(oz_["type"]) if "type" in oz_ else "—",
+            "|Oz ∩ T|": oz_.get("torus", "—"),
+            "exact": {True: "yes", False: "no"}.get(oz_.get("exact"), "—"),
+            "Table 7": oz_.get("paper_order", "—"),
+            "agrees": ("yes" if self.agrees else "NO") if self.paper else "—",
+            "Calabi–Yau": {True: "yes", False: "no"}.get(self.calabi_yau, "—"),
+            "PI degree": self.pi_degree if self.pi_degree is not None else "—",
+            "box": self.box if self.box is not None else "—",
+            "seconds": round(self.seconds, 1),
+            "error": self.error or "",
+        }
+
+
+def compute(name, params="", primes=LARGE_PRIMES[:2], show_center=True, list_elements=16):
+    """Compute the algebra of the family `name` at `params` (see the module docstring).
+    Nothing is printed; the result says what was found, or res.error what went wrong."""
+    start = time.time()
     name = name.strip().upper()
+    res = Result(name, params)
     if name not in SAMPLES:
-        print(f"{name}: not one of the 22 PI families of Section 11 "
-              f"({', '.join(sorted(SAMPLES))}).")
-        return None
+        res.error = (f"{name or '?'} is not one of the 22 PI families of Section 11 "
+                     f"({', '.join(sorted(SAMPLES))})")
+        return res
+    res.usage = usage_text(name)
     F1, F2 = MatchedField(primes[0]), MatchedField(primes[1])
     C1, C2 = c8.Ctx(F1), c8.Ctx(F2)
+    res.primes = (F1.P, F2.P)
     if not params.strip():
         spec1 = spec2 = dict(SAMPLES[name][0])
-        print(f"No parameters given: the first sample point of {name} is used.")
-        usage(name)
-        print()
+        res.messages.append(f"No parameters given: the first sample point of {name} is used "
+                            f"({spec_text(spec1)}).")
     else:
         try:
             spec1 = parse_params(name, params, F1)
             spec2 = parse_params(name, params, F2)
             check_values(name, spec1, F1)
         except ValueError as exc:
-            print(f"Error: {exc}")
-            usage(name)
-            return None
+            res.error = str(exc)
+            return res
     nm = Names(F1, F2, field_order(name, spec1, F1))
     F1.namer = nm.namer
     try:
@@ -656,85 +715,76 @@ def explore(name, params="", primes=LARGE_PRIMES[:2], show_center=True):
         F2.recorded = list(F1.log)
         pt2, E2 = c8.build(name, spec2, C2)
     except KeyError as exc:
-        print(f"Error: missing parameter {exc}.")
-        usage(name)
-        return None
+        res.error = f"missing parameter {exc}"
+        return res
     fam = FAMILIES[name]
     P1, P2 = F1.P, F2.P
 
-    # ---- the point and the relations -------------------------------------------------
-    shown = ", ".join(f"{k} = {v}" if isinstance(v, str)
-                      else f"{k} = {nm(C1.val(v), C2.val(spec2[k]))}" for k, v in spec1.items())
-    print(f"Family {name} at {shown}")
-    print(f"(over F_{P1}, checked at F_{P2}; ζN is a fixed primitive N-th root of unity, all "
-          f"of them powers of one generator, so ζ8² = ζ4; [n] is an element of F_{P1} "
-          f"without a short name)")
-    print("  parameters of B: " + ", ".join(f"{s} = {nm(v, pt2[s])}" for s, v in pt1.items()))
+    # ---- the point and the relations ----------------------------------------------------
+    res.given = [(k, v if isinstance(v, str) else nm(C1.val(v), C2.val(spec2[k])))
+                 for k, v in spec1.items()]
+    res.title = f"Family {name} at " + ", ".join(f"{k} = {v}" for k, v in res.given)
+    res.point = [(str(s), nm(v, pt2[s])) for s, v in pt1.items()]
     bad = [f"{mp} = 0" for s, mp in fam.minpoly.items() if fp_eval(mp, pt1, P1)] + \
           [f"{e} ≠ 0" for e in fam.nonzero if not fp_eval(e, pt1, P1)]
-    bad = [b.replace("**", "^") for b in bad]
     if bad:
-        print("  This point is not in the family: it violates " + "; ".join(bad))
-        return None
+        res.error = ("this point is not in the family: it violates "
+                     + "; ".join(b.replace("**", "^") for b in bad))
+        return res
 
     def coef(expr, word):
         return nm.times(fp_eval(expr, pt1, P1), fp_eval(expr, pt2, P2), word)
 
-    print("Relations:")
-    print("  x2x1 = " + join_terms([coef(fam.Q[0], "x1x2"), coef(fam.Q[1], "x1²")]))
-    print("  y2y1 = " + join_terms([coef(fam.P[0], "y1y2"), coef(fam.P[1], "y1²")]))
+    res.relations = [("x2x1", join_terms([coef(fam.Q[0], "x1x2"), coef(fam.Q[1], "x1²")])),
+                     ("y2y1", join_terms([coef(fam.P[0], "y1y2"), coef(fam.P[1], "y1²")]))]
     for i in (1, 2):
         for s in (1, 2):
             terms = [coef(fam.a(i, j, s, t), f"x{t}y{j}") for j in (1, 2) for t in (1, 2)]
-            print(f"  y{i}x{s} = {join_terms(terms)}")
+            res.relations.append((f"y{i}x{s}", join_terms(terms)))
+    if name in ("D", "G") and E1.get("lattice_index"):
+        idx = E1["lattice_index"]
+        res.rank = idx
+        if math.isqrt(idx) ** 2 == idx:
+            res.pi_degree = math.isqrt(idx)
 
-    # ---- center and ozone group (as in check 08), at both primes ----------------------
+    # ---- center and ozone group (as in check 08), at both primes -------------------------
     if E1.get("box", 0) > MAX_BOX:
-        print(f"\nThe roots of unity at this point have large order (box {E1['box']} > {MAX_BOX}); "
-              f"choose orders <= 12.")
-        return None
+        res.error = (f"the roots of unity at this point have large order (box {E1['box']} > "
+                     f"{MAX_BOX}); choose orders <= 12")
+        return res
     ob, S, H = ozone_box(name, pt1, E1, C1, max(E1["box"], 6))
     ob2, S2, _ = ozone_box(name, pt2, E2, C2, ob.box, lower=False)
-    print(f"\nCenter Z(B) in the bidegrees (a, b) with a, b <= {ob.box}:")
-    nz = sorted(ob.center)
-    print("  nonzero in " + ", ".join(f"{ab}:{ob.center[ab].shape[0]}" for ab in nz)
-          if nz else "  only the scalars")
-    if show_center and nz:
-        cg1 = center_generators(ob)
-        cg2 = center_generators(ob2)
+    res.box = ob.box
+    res.center_dims = {ab: int(Z.shape[0]) for ab, Z in sorted(ob.center.items())}
+    if show_center and ob.center:
+        cg1, cg2 = center_generators(ob), center_generators(ob2)
         aligned = [(a, b) for a, b, _ in cg1] == [(a, b) for a, b, _ in cg2]
-        print(f"  algebra generators found there ({len(cg1)}):")
-        for idx, (a, b, v) in enumerate(cg1[:12]):
-            e2 = ob2.bg.from_vec(a, b, cg2[idx][2]) if aligned else None
-            print(f"    ({a},{b})  {element(nm, ob.bg.from_vec(a, b, v), e2)}")
-        if len(cg1) > 12:
-            print(f"    … and {len(cg1) - 12} more")
+        res.center_gens_total = len(cg1)
+        for idx_, (a, b, v) in enumerate(cg1):
+            e1 = ob.bg.from_vec(a, b, v)
+            e2 = ob2.bg.from_vec(a, b, cg2[idx_][2]) if aligned else None
+            res.center_gens.append((a, b, element(nm, e1, e2), len(e1)))
     if S is None or len(S) > 20000:
-        print("\nThe center found in this box does not cut out a finite group of graded "
-              "automorphisms: the point may not be PI, or a larger box is needed.")
-        return None
+        res.error = ("the center found in this box does not cut out a finite group of graded "
+                     "automorphisms: the point may not be PI, or a larger box is needed")
+        return res
     keys1 = {oz.key_bd((a, b)) for a, b, _ in S}
     keys2 = {oz.key_bd((a, b)) for a, b, _ in S2} if S2 is not None else set()
-    exact = H == keys1
     elems = [(a, b) for a, b, _ in S]
     inv = invariant_factors([oz.order_of(g, P1) for g in elems])
-    print("\nOzone group Oz(B):")
-    if exact:
-        print(f"  |Oz(B)| = {len(S)}  (upper bound from the center = group generated by "
-              f"conjugations by normal elements, box {ob.box})")
-    else:
-        print(f"  {len(H or ())} <= |Oz(B)| <= {len(S)}: the bounds did not meet up to box {ob.box}")
-    print(f"  at the second prime the upper bound has {len(keys2)} element{'s' * (len(keys2) != 1)}")
-    print("  type: " + (" × ".join(f"C{k}" for k in inv) if len(S) > 1 else "trivial"))
     tor = [g for g, (_, _, gi) in zip(elems, S) if gi == 0]
-    print(f"  Oz ∩ T: {len(tor)} element{'s' * (len(tor) > 1)} (Lemma 11.2: [Z^r : Λ_Z] = "
-          f"{ob.torus_index()}), classes of Γ met: {len({gi for *_, gi in S})}")
+    res.oz = dict(order=len(S), exact=H == keys1, lower=len(H or ()), upper=len(S),
+                  second_prime_order=len(keys2), type=inv if len(S) > 1 else [],
+                  torus=len(tor), torus_index=ob.torus_index(),
+                  gamma_classes=len({gi for *_, gi in S}), paper_order=E1["order"])
+    cls = {oz.key_bd((a, b)): gi for a, b, gi in S}
     if len(S) > 1:
-        print("  generators:")
-        cls = {oz.key_bd((a, b)): gi for a, b, gi in S}
         for g in named_generators(elems, P1, nm, keys2):
-            text = nm.group_element_text(g, keys2, cls[oz.key_bd(g)], S2)
-            print(f"    {text}   (order {oz.order_of(g, P1)})")
+            res.generators.append((nm.group_element_text(g, keys2, cls[oz.key_bd(g)], S2),
+                                   oz.order_of(g, P1)))
+    if len(S) <= list_elements:
+        res.elements = [(nm.group_element_text(g, keys2, cls[oz.key_bd(g)], S2), oz.order_of(g, P1))
+                        for g in sorted(elems, key=lambda g: oz.order_of(g, P1))]
     if not E1.get("restricted"):
         Nx, Ny = PD.NAKAYAMA[name][2], PD.NAKAYAMA[name][3]
 
@@ -743,28 +793,223 @@ def explore(name, params="", primes=LARGE_PRIMES[:2], show_center=True):
                     np.array([[fp_eval(Ny[i, j], pt, P) for j in range(2)] for i in range(2)], dtype=np.int64))
 
         nu1, nu2 = nak(pt1, P1), nak(pt2, P2)
-        texts = [nm(int(x), int(y)) for m1, m2 in zip(nu1, nu2)
-                 for x, y in zip(m1.reshape(-1), m2.reshape(-1))]
-        ident = oz.key_bd(nu1) == oz.key_bd((np.eye(2, dtype=np.int64),) * 2)
-        print(f"\nNakayama automorphism (Table 2): {bd_string(texts)}")
-        print(f"  in Oz(B) (Prop 11.7): {'yes' if oz.key_bd(nu1) in keys1 else 'NO'};  "
-              f"B is {'' if ident else 'not '}Calabi-Yau at this point")
+        res.nakayama = bd_string([nm(int(x), int(y)) for m1, m2 in zip(nu1, nu2)
+                                  for x, y in zip(m1.reshape(-1), m2.reshape(-1))])
+        res.nak_in_oz = oz.key_bd(nu1) in keys1
+        res.calabi_yau = oz.key_bd(nu1) == oz.key_bd((np.eye(2, dtype=np.int64),) * 2)
 
-    # ---- comparison with the paper ----------------------------------------------------
-    print(f"\nThe paper at this point ({E1['ref']}{', ' + E1['label'] if E1.get('label') else ''}):")
-    ok = len(S) == E1["order"]
-    print(f"  |Oz(B)| = {E1['order']} (Table 7): {'agrees' if ok else 'DIFFERS'}")
+    # ---- comparison with the paper --------------------------------------------------------
+    res.paper_ref = E1["ref"] + (", " + E1["label"] if E1.get("label") else "")
+    res.paper.append(("|Oz(B)| (Table 7)", E1["order"], len(S), len(S) == E1["order"]))
     if E1.get("type"):
-        t_ok = oz.same_abelian_type(elems, P1, E1["type"])
-        print(f"  type {' × '.join('C' + str(k) for k in E1['type'])}: {'agrees' if t_ok else 'DIFFERS'}")
+        res.paper.append(("isomorphism type", type_text(E1["type"]), type_text(inv),
+                          oz.same_abelian_type(elems, P1, E1["type"])))
     if E1.get("remark_K") is not None:
-        print(f"  after Prop 11.30, |Oz(K(1,f,1))| = {E1['remark_K']}: "
-              f"{'agrees' if len(S) == E1['remark_K'] else 'DIFFERS'}")
+        res.paper.append(("|Oz(K(1,f,1))| (after Prop 11.30)", E1["remark_K"], len(S),
+                          len(S) == E1["remark_K"]))
     if E1.get("remark_DG") is not None:
-        print(f"  Remark 11.21: |Oz| = {E1['remark_DG']}: "
-              f"{'agrees' if len(S) == E1['remark_DG'] else 'DIFFERS'}")
-    return {"order": len(S), "type": inv, "exact": exact, "paper_order": E1["order"],
-            "second_prime_order": len(keys2)}
+        res.paper.append(("|Oz(B)| (Remark 11.21)", E1["remark_DG"], len(S),
+                          len(S) == E1["remark_DG"]))
+    if not res.oz["exact"]:
+        res.messages.append(f"the bounds did not meet up to box {ob.box}: "
+                            f"{res.oz['lower']} <= |Oz(B)| <= {res.oz['upper']}")
+    res.ok = res.oz["exact"]
+    res.seconds = time.time() - start
+    return res
+
+
+def print_report(res, out=None):
+    """The result of compute() as text."""
+    def w(line=""):
+        print(line, file=out)
+
+    for m in res.messages:
+        w(m)
+    if res.title:
+        P1, P2 = res.primes
+        w(res.title)
+        w(f"(over F_{P1}, checked at F_{P2}; ζN is a fixed primitive N-th root of unity, all of "
+          f"them powers of one generator, so ζ8² = ζ4; [n] is an element of F_{P1} without a "
+          f"short name)")
+        w("  parameters of B: " + ", ".join(f"{s} = {v}" for s, v in res.point))
+    if res.relations:
+        w("Relations:")
+        for lhs, rhs in res.relations:
+            w(f"  {lhs} = {rhs}")
+    if res.pi_degree is not None:
+        w(f"PI degree: {res.pi_degree} = sqrt([Z^4 : Λ]) (quantum torus of Lemma 11.19)")
+    if res.box is not None:
+        w(f"\nCenter Z(B) in the bidegrees (a, b) with a, b <= {res.box}:")
+        w("  nonzero in " + ", ".join(f"{ab}:{d}" for ab, d in res.center_dims.items())
+          if res.center_dims else "  only the scalars")
+        if res.center_gens:
+            w(f"  algebra generators found there ({res.center_gens_total}):")
+            for a, b, text, _ in res.center_gens[:12]:
+                w(f"    ({a},{b})  {text}")
+            if res.center_gens_total > 12:
+                w(f"    … and {res.center_gens_total - 12} more")
+    if res.oz:
+        o = res.oz
+        w("\nOzone group Oz(B):")
+        if o["exact"]:
+            w(f"  |Oz(B)| = {o['order']}  (upper bound from the center = group generated by "
+              f"conjugations by normal elements, box {res.box})")
+        else:
+            w(f"  {o['lower']} <= |Oz(B)| <= {o['upper']}: the bounds did not meet up to box {res.box}")
+        w(f"  at the second prime the upper bound has {o['second_prime_order']} "
+          f"element{'s' * (o['second_prime_order'] != 1)}")
+        w(f"  Oz(B) ≅ {type_text(o['type'])}")
+        w(f"  Oz ∩ T: {o['torus']} element{'s' * (o['torus'] > 1)} (Lemma 11.2: [Z^r : Λ_Z] = "
+          f"{o['torus_index']}), classes of Γ met: {o['gamma_classes']}")
+        if res.generators:
+            w("  generators:")
+            for text, order in res.generators:
+                w(f"    {text}   (order {order})")
+    if res.nakayama is not None:
+        w(f"\nNakayama automorphism (Table 2): {res.nakayama}")
+        w(f"  in Oz(B) (Prop 11.7): {'yes' if res.nak_in_oz else 'NO'};  "
+          f"B is {'' if res.calabi_yau else 'not '}Calabi-Yau at this point")
+    if res.paper:
+        w(f"\nThe paper at this point ({res.paper_ref}):")
+        for label, expected, _, ok in res.paper:
+            w(f"  {label} = {expected}: {'agrees' if ok else 'DIFFERS'}")
+    if res.error:
+        w(f"Error: {res.error}.")
+        if res.usage and not res.relations:
+            w(res.usage)
+
+
+def explore(name, params="", primes=LARGE_PRIMES[:2], show_center=True):
+    """compute() and print_report(); returns a short summary dict, or None on an error."""
+    res = compute(name, params, primes=primes, show_center=show_center)
+    print_report(res)
+    if not res.oz:
+        return None
+    return {"order": res.oz["order"], "type": res.oz["type"], "exact": res.oz["exact"],
+            "paper_order": res.oz["paper_order"],
+            "second_prime_order": res.oz["second_prime_order"]}
+
+
+# ------------------------------------------------------------------ own computations
+
+class Scalar:
+    """A scalar given at the two primes (Point.value)."""
+
+    def __init__(self, c1, c2):
+        self.c1, self.c2 = c1, c2
+
+
+class PairEl:
+    """An element of B at the chosen point, computed at the two primes at once:
+    u = x1*y2 - 3*y2*x1, u**2, pt.value("z3")*u, ...  print(u) names the coefficients."""
+
+    __slots__ = ("pt", "e1", "e2")
+
+    def __init__(self, pt, e1, e2):
+        self.pt, self.e1, self.e2 = pt, e1, e2
+
+    def _pair(self, o):
+        if isinstance(o, PairEl):
+            return o.e1, o.e2
+        if isinstance(o, Scalar):
+            return self.e1 * 0 + o.c1, self.e2 * 0 + o.c2
+        return self.e1 * 0 + o, self.e2 * 0 + o
+
+    def __add__(self, o):
+        a, b = self._pair(o)
+        return PairEl(self.pt, self.e1 + a, self.e2 + b)
+
+    __radd__ = __add__
+
+    def __sub__(self, o):
+        a, b = self._pair(o)
+        return PairEl(self.pt, self.e1 - a, self.e2 - b)
+
+    def __rsub__(self, o):
+        a, b = self._pair(o)
+        return PairEl(self.pt, a - self.e1, b - self.e2)
+
+    def __neg__(self):
+        return PairEl(self.pt, -self.e1, -self.e2)
+
+    def __mul__(self, o):
+        if isinstance(o, PairEl):
+            return PairEl(self.pt, self.e1 * o.e1, self.e2 * o.e2)
+        if isinstance(o, Scalar):
+            return PairEl(self.pt, self.e1 * o.c1, self.e2 * o.c2)
+        return PairEl(self.pt, self.e1 * o, self.e2 * o)
+
+    def __rmul__(self, o):
+        if isinstance(o, Scalar):
+            return PairEl(self.pt, o.c1 * self.e1, o.c2 * self.e2)
+        return PairEl(self.pt, o * self.e1, o * self.e2)
+
+    def __pow__(self, n):
+        return PairEl(self.pt, self.e1 ** n, self.e2 ** n)
+
+    def __eq__(self, o):
+        a, b = self._pair(o)
+        return (self.e1 - a).is_zero() and (self.e2 - b).is_zero()
+
+    __hash__ = None
+
+    def is_zero(self):
+        return self.e1.is_zero() and self.e2.is_zero()
+
+    def __repr__(self):
+        return self.pt.text(self)
+
+
+class Point:
+    """The algebra B of a family at chosen parameters, in its PBW basis over F_P and over
+    F_P' at once, for computations of your own (see point())."""
+
+    def __init__(self, name, params="", primes=LARGE_PRIMES[:2]):
+        from zz14641.algebra import fp_algebra, gens_el
+        name = name.strip().upper()
+        if name not in SAMPLES:
+            raise ValueError(f"{name} is not one of the 22 PI families of Section 11")
+        self.name = name
+        F1, F2 = MatchedField(primes[0]), MatchedField(primes[1])
+        C1, C2 = c8.Ctx(F1), c8.Ctx(F2)
+        if params.strip():
+            spec1, spec2 = parse_params(name, params, F1), parse_params(name, params, F2)
+        else:
+            spec1 = spec2 = dict(SAMPLES[name][0])
+        self.names = Names(F1, F2, field_order(name, spec1, F1))
+        F1.namer = self.names.namer
+        self.pt1, _ = c8.build(name, spec1, C1)
+        F2.recorded = list(F1.log)
+        self.pt2, _ = c8.build(name, spec2, C2)
+        self.F1, self.F2 = F1, F2
+        self.A1 = fp_algebra(FAMILIES[name], F1, self.pt1)
+        self.A2 = fp_algebra(FAMILIES[name], F2, self.pt2)
+        self.gens = tuple(PairEl(self, a, b) for a, b in zip(gens_el(self.A1), gens_el(self.A2)))
+        self.x1, self.x2, self.y1, self.y2 = self.gens
+        self.parameters = {str(s): self.names(v, self.pt2[s]) for s, v in self.pt1.items()}
+
+    def value(self, text):
+        """A scalar such as "z3", "-1/2" or "2*z8^3", at both primes."""
+        return Scalar(parse_value(text, self.F1), parse_value(text, self.F2))
+
+    def text(self, u, maxterms=None):
+        items = sorted(u.e1.d.items(), reverse=True)
+        if maxterms is not None:
+            items = items[:maxterms]
+        terms = [self.names.times(c, u.e2.d.get(e, 0), monomial(e)) if any(e)
+                 else self.names(c, u.e2.d.get(e, 0)) for e, c in items]
+        return join_terms(terms)
+
+    def is_central(self, u):
+        return all((u * g - g * u).is_zero() for g in self.gens)
+
+    def commutator(self, u, v):
+        return u * v - v * u
+
+
+def point(name, params=""):
+    """Point(name, params): the algebra at that point, for computations of your own."""
+    return Point(name, params)
 
 
 def main(argv=None):
@@ -778,8 +1023,9 @@ def main(argv=None):
     if not params and name.strip().upper() in SAMPLES:
         usage(name.strip().upper())
         return 0
-    res = explore(name, params)
-    return 0 if res and res["exact"] and res["order"] == res["paper_order"] else 1
+    res = compute(name, params)
+    print_report(res)
+    return 0 if res.ok and res.agrees else 1
 
 
 if __name__ == "__main__":
