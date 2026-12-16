@@ -736,6 +736,12 @@ def ozone_box(name, pt, E, C, box0, max_box=MAX_BOX, lower=True):
 
 # ------------------------------------------------------------------ one point
 
+def _one_of(values):
+    """[9, 27] -> '9 or 27'; [3, 9, 27] -> '3, 9 or 27'."""
+    values = [str(v) for v in values]
+    return " or ".join([", ".join(values[:-1]), values[-1]]) if len(values) > 1 else "".join(values)
+
+
 class Result:
     """What compute() finds at one point.  print_report() writes it as text and
     explore_panel.report_html() as a page."""
@@ -771,7 +777,7 @@ class Result:
             "agrees": ("yes" if self.agrees else "NO") if self.paper else "—",
             "Calabi–Yau": {True: "yes", False: "no"}.get(self.calabi_yau, "—"),
             "PI degree": (self.pi_degree if self.pi_degree is not None else
-                          " or ".join(map(str, self.pi.get("possible", []))) or "—"),
+                          _one_of(self.pi.get("possible", [])) or "—"),
             "box": self.box if self.box is not None else "—",
             "seconds": round(self.seconds, 1),
             "error": self.error or "",
