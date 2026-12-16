@@ -71,11 +71,27 @@ k-th power, `i` is `z4`, and multiples such as `-z3` or `2*z8^3` are allowed.
 Everything is computed over two primes; a coefficient is named (a fraction,
 a root of unity, or an element of Q(zeta_N) with small coefficients) only when
 the name gives the computed value at both primes, and is printed as `[n]`,
-its value in F_P, otherwise. For D and G it also gives the PI degree,
-√[Z^4 : Λ] with Λ the central lattice of the quantum torus of Lemma 11.19,
-and the rank over the center; for the other families the PI degree is not
-computed. The exit status is 0 when the ozone group is exact and agrees with
-Table 7.
+its value in F_P, otherwise. The exit status is 0 when the ozone group is
+exact and agrees with Table 7.
+
+**PI degree.** The report gives the PI degree from the formulas of the PI
+manuscript (J. Gómez and H. Venegas, *Polynomial identities and primitivity in
+double extension regular algebras of type (14641)*, in preparation), written in
+the parameters above, and the rank PIdeg² of B over its center; for C that
+manuscript leaves the degree open among n, 3n and 9n. These formulas are taken
+from the manuscript, as implemented in its companion code
+([helbertvenegas/Primitivity-](https://github.com/helbertvenegas/Primitivity-),
+version 0.3.0), and they are not recomputed here, with one exception: for D and
+G the PI degree is also computed, as √[Z^4 : Λ] with Λ the central lattice of
+the quantum torus of Lemma 11.19, and the two values are compared (they agree
+at all 4396 points with N ≤ 24 that were tried). The transcription was checked
+against the 84 degrees computed by that companion code from its torus models
+(the cases with orders dividing P − 1) and against its formulas at 5936 random
+points. As a consistency check, every report tests |Oz(B)| ≤ PIdeg²: at the
+sample points the elements of Oz(B) are conjugations by normal elements (check
+08), and the K-span of these normal elements has dimension |Oz(B)| over the
+fraction field K of the center, inside a division algebra of dimension PIdeg²
+over K. For C the report keeps only the possible values that pass this test.
 
 In a notebook, `explore_panel.py` shows the same data as a page and adds the
 panel (it needs `ipywidgets`, which Colab has):

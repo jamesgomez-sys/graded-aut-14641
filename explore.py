@@ -29,9 +29,14 @@ Everything is computed again at a second prime.  An element of F_P is printed
 as a fraction, a root of unity zeta_N, a short combination of them, or an
 element of Q(zeta_N) with small coefficients (found by lattice reduction) only
 when the same expression gives the corresponding element at the second prime;
-otherwise it is printed as [n], its value in F_P.  The PI degree is given for
-D and G, by the lattice of the quantum torus of Lemma 11.19; for the other
-families it is not computed.
+otherwise it is printed as [n], its value in F_P.
+
+The PI degree is the one given by the formulas of the PI manuscript (J. Gómez
+and H. Venegas, Polynomial identities and primitivity in double extension
+regular algebras of type (14641)); for C that manuscript leaves it open among
+three values.  For D and G it is also computed here, as sqrt([Z^4 : Λ]) for
+the lattice of the quantum torus of Lemma 11.19, and the two are compared.  At
+every point the report checks |Oz(B)| <= PIdeg^2 = rank of B over its center.
 
 From Python: compute(name, params) returns a Result (print_report writes it,
 explore_panel renders it in a notebook), and point(name, params) gives the
@@ -286,6 +291,96 @@ def field_order(name, spec, F):
     elif name in ("T", "U"):
         M = 2 * M
     return M
+
+
+PI_SOURCE = ("J. Gómez and H. Venegas, Polynomial identities and primitivity in double "
+             "extension regular algebras of type (14641), in preparation (Table of PI degrees), "
+             "as implemented in github.com/helbertvenegas/Primitivity- (version 0.3.0)")
+
+# The PI degrees of the PI manuscript, written in the parameters of the explorer.
+PI_FORMULAS = {
+    "B": "8·ord(h⁴)",
+    "C": "open: n, 3n or 9n, with n = lcm(3, ord λ³)",
+    "D": "N²/gcd(N, 2r(r+w)), where p = ζ_N^r, h = ζ_N^w, N = lcm(2, ord p, ord h)",
+    "G": "N²/gcd(N, 2r(r+w)), where p = ζ_N^r, h = ζ_N^w, N = lcm(ord p, ord h)",
+    "E": "8·ord(s²)",
+    "J": "8·ord(s²)",
+    "F": "8·ord(σ²)",
+    "I": "8·ord(σ²)",
+    "K": "2n, n = lcm(2, ord q, ord f, ord h)",
+    "L": "2n if n/n₀ is odd, n if it is even; n = lcm(2, ord q, ord f, ord h), "
+         "n₀ = lcm(2, ord q, ord f)",
+    "M": "4·ord(ρ1²/ρ2²)·ord(ρ1²ρ2²)",
+    "O": "c·ord(ρ1²/ρ2²)·ord(ρ1²ρ2²), c = 2 if ord(ρ1/ρ2) and ord(ρ1ρ2) are odd, c = 4 otherwise",
+    "P": "4·ord(ρ1²/ρ2²)·ord(ρ1²ρ2²)",
+    "N": "4·ord(α²/β²)·ord(α²β²)",
+    "Q": "4·ord(h²)",
+    "R": "4·ord(h²)",
+    "V": "4·ord(h²)",
+    "S": "8·ord(ε⁴)",
+    "T": "8·ord(ζ²)",
+    "U": "8·ord(ζ²)",
+    "W": "c·ord(σ2²/σ1²)·ord(σ1²σ2²), c = 2 if ord(−σ2/σ1) and ord(σ1σ2) are odd, c = 4 otherwise",
+    "Z": "c·ord(σ2²/σ1²)·ord(σ1²σ2²), c = 2 if ord(σ2/σ1) and ord(σ1σ2) are odd, c = 4 otherwise",
+}
+
+
+def _lcm(*xs):
+    out = 1
+    for x in xs:
+        out = out * x // gcd(out, x)
+    return out
+
+
+def manuscript_pi_degree(name, point, spec, C):
+    """The PI degree given by the PI manuscript at this point, or for C the list of its
+    possible values (the exact one is open there).  point: the parameters of B over F_P;
+    spec: the parameters of the explorer.  All the quantities are roots of unity, and the
+    order of an element of F_P is its order as a root of unity."""
+    F, P = C.F, C.P
+    v = {str(s): x % P for s, x in point.items()}
+    o = lambda x: F.order(x % P)  # noqa: E731
+    h, p, q, f, g = (v.get(k) for k in "hpqfg")
+    if name == "B":
+        return 8 * o(pow(h, 4, P))
+    if name in ("E", "J"):
+        return 8 * o(4 * pow(h, 4, P))
+    if name == "F":
+        return 8 * o(pow(h * (1 - p), 4, P))
+    if name == "I":
+        return 8 * o(pow(h * (1 - q), 4, P))
+    if name in ("S", "T", "U"):
+        return 8 * o(pow(2 * h, 4, P))
+    if name in ("Q", "R", "V"):
+        return 4 * o(h * h)
+    if name in ("K", "L"):
+        n, n0 = _lcm(2, o(q), o(f), o(h)), _lcm(2, o(q), o(f))
+        return 2 * n if name == "K" or (n // n0) % 2 else n
+    if name in ("M", "N", "O", "P", "W", "Z"):
+        if name == "N":                         # alpha = f - g, beta = f + g
+            a, b = (f - g) % P, (f + g) % P
+        elif name in ("M", "O", "P"):           # h(s+1), h(s-1) = rho1, -rho2; h(1+s), h(1-s) = rho1, rho2
+            r1, r2 = C.val(spec["rho1"]), C.val(spec["rho2"])
+            a, b = (r1, (-r2) % P) if name == "M" else (r1, r2)
+        else:                                   # h(s-i), h(s+i) = -i sig2, i sig1
+            s1, s2 = C.val(spec["sig1"]), C.val(spec["sig2"])
+            a, b = (-C.i * s2) % P, C.i * s1 % P
+        u = a * F.inv(b) % P
+        if name == "Z":
+            u = (-u) % P
+        w = a * b % P
+        c = 2 if name in ("O", "W", "Z") and o(u) % 2 and o(w) % 2 else 4
+        return c * o(u * u) * o(w * w)
+    if name in ("D", "G"):
+        N = _lcm(o(p), o(h), 2 if name == "D" else 1)
+        z = F.root_of_unity(N)
+        powers = {pow(z, k, P): k for k in range(N)}
+        r, w = powers[p], powers[h]
+        return N * N // gcd(N, 2 * r * (r + w))
+    if name == "C":                             # 3(2p+1)h^3 = lambda^3
+        n = _lcm(3, o(3 * (2 * p + 1) * pow(h, 3, P)))
+        return [n, 3 * n, 9 * n]
+    raise KeyError(name)
 
 
 class MatchedField(PrimeField):
@@ -654,7 +749,7 @@ class Result:
         self.oz = {}
         self.generators, self.elements = [], None
         self.nakayama, self.nak_in_oz, self.calabi_yau = None, None, None
-        self.pi_degree, self.rank = None, None
+        self.pi_degree, self.rank, self.pi = None, None, {}
         self.paper_ref, self.paper = "", []
         self.seconds = 0.0
 
@@ -675,7 +770,8 @@ class Result:
             "Table 7": oz_.get("paper_order", "—"),
             "agrees": ("yes" if self.agrees else "NO") if self.paper else "—",
             "Calabi–Yau": {True: "yes", False: "no"}.get(self.calabi_yau, "—"),
-            "PI degree": self.pi_degree if self.pi_degree is not None else "—",
+            "PI degree": (self.pi_degree if self.pi_degree is not None else
+                          " or ".join(map(str, self.pi.get("possible", []))) or "—"),
             "box": self.box if self.box is not None else "—",
             "seconds": round(self.seconds, 1),
             "error": self.error or "",
@@ -741,11 +837,22 @@ def compute(name, params="", primes=LARGE_PRIMES[:2], show_center=True, list_ele
         for s in (1, 2):
             terms = [coef(fam.a(i, j, s, t), f"x{t}y{j}") for j in (1, 2) for t in (1, 2)]
             res.relations.append((f"y{i}x{s}", join_terms(terms)))
+    # ---- PI degree: the formula of the PI manuscript; for D and G also the lattice of
+    # the quantum torus of Lemma 11.19 (computed here) ---------------------------------
+    formula = manuscript_pi_degree(name, pt1, spec1, C1)
+    res.pi = {"formula": PI_FORMULAS[name], "source": "PI manuscript"}
+    if isinstance(formula, list):
+        res.pi.update(candidates=formula, possible=formula)
+    else:
+        res.pi_degree = formula
+        res.pi["manuscript"] = formula
     if name in ("D", "G") and E1.get("lattice_index"):
         idx = E1["lattice_index"]
-        res.rank = idx
-        if math.isqrt(idx) ** 2 == idx:
-            res.pi_degree = math.isqrt(idx)
+        root = math.isqrt(idx)
+        res.pi.update(lattice_index=idx, lattice=root if root * root == idx else None,
+                      agrees=root * root == idx and root == formula, source="Lemma 11.19")
+    if res.pi_degree is not None:
+        res.rank = res.pi_degree ** 2
 
     # ---- center and ozone group (as in check 08), at both primes -------------------------
     if E1.get("box", 0) > MAX_BOX:
@@ -777,6 +884,10 @@ def compute(name, params="", primes=LARGE_PRIMES[:2], show_center=True, list_ele
                   second_prime_order=len(keys2), type=inv if len(S) > 1 else [],
                   torus=len(tor), torus_index=ob.torus_index(),
                   gamma_classes=len({gi for *_, gi in S}), paper_order=E1["order"])
+    if res.pi_degree is not None:
+        res.pi["oz_bound"] = len(S) <= res.pi_degree ** 2
+    elif res.pi.get("candidates"):
+        res.pi["possible"] = [d for d in res.pi["candidates"] if d * d >= len(S)]
     cls = {oz.key_bd((a, b)): gi for a, b, gi in S}
     if len(S) > 1:
         for g in named_generators(elems, P1, nm, keys2):
@@ -818,6 +929,28 @@ def compute(name, params="", primes=LARGE_PRIMES[:2], show_center=True, list_ele
     return res
 
 
+def pi_text(res):
+    """The PI degree lines of the text report."""
+    pi, lines = res.pi, []
+    if res.pi_degree is not None:
+        if pi.get("lattice") is not None:
+            lines.append(f"PI degree: sqrt([Z^4 : Λ]) = {pi['lattice']} (quantum torus of "
+                         f"Lemma 11.19); the formula of the PI manuscript gives "
+                         f"{pi['manuscript']}: {'agrees' if pi['agrees'] else 'DIFFERS'}")
+        else:
+            lines.append(f"PI degree: {res.pi_degree} (formula of the PI manuscript: "
+                         f"{pi['formula']})")
+        lines.append(f"  rank of B over Z(B) = PIdeg² = {res.rank}")
+        if "oz_bound" in pi:
+            lines.append(f"  |Oz(B)| <= PIdeg²: {'yes' if pi['oz_bound'] else 'NO'}")
+    elif pi.get("candidates"):
+        lines.append(f"PI degree: open in the PI manuscript, one of "
+                     f"{', '.join(map(str, pi['candidates']))} ({pi['formula']})")
+        if pi.get("possible") != pi["candidates"]:
+            lines.append(f"  of these, PIdeg² >= |Oz(B)| leaves {', '.join(map(str, pi['possible']))}")
+    return "\n".join(lines)
+
+
 def print_report(res, out=None):
     """The result of compute() as text."""
     def w(line=""):
@@ -836,8 +969,8 @@ def print_report(res, out=None):
         w("Relations:")
         for lhs, rhs in res.relations:
             w(f"  {lhs} = {rhs}")
-    if res.pi_degree is not None:
-        w(f"PI degree: {res.pi_degree} = sqrt([Z^4 : Λ]) (quantum torus of Lemma 11.19)")
+    if res.pi:
+        w(pi_text(res))
     if res.box is not None:
         w(f"\nCenter Z(B) in the bidegrees (a, b) with a, b <= {res.box}:")
         w("  nonzero in " + ", ".join(f"{ab}:{d}" for ab, d in res.center_dims.items())
