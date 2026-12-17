@@ -7,6 +7,7 @@ Computational checks for the paper
 > extension regular algebras of type (14641)*, 2026 (in preparation).
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/jamesgomez-sys/graded-aut-14641/blob/main/notebooks/paper_checks.ipynb)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25333770.svg)](https://doi.org/10.5281/zenodo.25333770)
 
 The paper studies the 26 families A–Z of double extension regular algebras of
 type (14641) of Zhang and Zhang, over an algebraically closed field of
@@ -222,7 +223,9 @@ responsibility for the content of the repository.
 
 ## Citation and license
 
-Please cite the paper; see [`CITATION.cff`](CITATION.cff). The code is
+Please cite the paper; see [`CITATION.cff`](CITATION.cff). Version V.2 of
+this repository, which accompanies the final manuscript (17 December 2026), is
+archived at Zenodo: https://doi.org/10.5281/zenodo.25333770. The code is
 released under the MIT license.
 
 References: [ZZ09] J. J. Zhang and J. Zhang, *Double extension regular

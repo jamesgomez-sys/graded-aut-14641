@@ -2,6 +2,9 @@ cff-version: 1.2.0
 message: "If you use these checks, please cite the paper they accompany."
 title: "graded-aut-14641: computational checks for graded automorphisms, reflections, Nakayama automorphisms and ozone groups of the double extension regular algebras of type (14641)"
 type: software
+version: "V.2"
+doi: "10.5281/zenodo.25333770"
+date-released: "2026-12-17"
 abstract: >-
   Python code that recomputes the tables and the computational statements of
   the paper "Graded automorphisms, reflections and Nakayama automorphisms of
