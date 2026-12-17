@@ -211,6 +211,15 @@ run_all.py          runs all checks and prints a summary
 logs/full_run.txt   output of the full run
 ```
 
+## Use of AI
+
+The code of this repository, the transcription of the tables and the notebook
+were written with an AI assistant (Claude, by Anthropic), at the request and
+under the supervision of the authors. All the computations and all the
+theorems of the paper were verified by hand by the authors; these checks are
+an additional, independent verification by computer. The authors take full
+responsibility for the content of the repository.
+
 ## Citation and license
 
 Please cite the paper; see [`CITATION.cff`](CITATION.cff). The code is
