@@ -36,15 +36,17 @@ checks with no failure.
 The notebook [`notebooks/paper_checks.ipynb`](notebooks/paper_checks.ipynb)
 runs the same checks in the order of the paper, one section per script, and
 needs no installation: open it with the *Open in Colab* button above and
-choose *Runtime → Run all*. Its options are those of the scripts (`QUICK`,
-`SEED`, `VERBOSE`, `FAMILIES`). It opens with a catalogue of the 26 families
-(parameters, PI points, Calabi–Yau members, the group Γ). After the checks it
-prints the relations of one family and runs every check for that family alone;
-its last sections are interactive (see below): a form that computes one algebra
-at chosen parameters, a panel with menus and buttons (choose a family and an
-example, edit the parameters, press *Compute*, collect several points in a
-comparison table and export it as CSV), and a cell for computations of your own
-in the algebra at a chosen point.
+choose *Runtime → Run all*. By default it performs the full run (4336 checks,
+about five minutes on our machine and longer on a free Colab machine); its
+options are those of the scripts (`QUICK`, `SEED`, `VERBOSE`, `FAMILIES`), and
+`QUICK = True` gives the reduced run of the continuous integration. It opens
+with a catalogue of the 26 families (parameters, PI points, Calabi–Yau
+members, the group Γ). After the checks it prints the relations of one family
+and runs every check for that family alone; its last sections are interactive
+(see below): a form that computes one algebra at chosen parameters, a panel
+with menus and buttons (choose a family and an example, edit the parameters,
+press *Compute*, collect several points in a comparison table and export it as
+CSV), and a cell for computations of your own in the algebra at a chosen point.
 
 ### One algebra at chosen parameters
 
@@ -77,9 +79,12 @@ exact and agrees with Table 7.
 **PI degree.** The report gives the PI degree from the formulas of the PI
 manuscript (J. Gómez and H. Venegas, *Polynomial identities and primitivity in
 double extension regular algebras of type (14641)*, in preparation), written in
-the parameters above, and the rank PIdeg² of B over its center; for C that
-manuscript leaves the degree open among n, 3n and 9n. These formulas are taken
-from the manuscript, as implemented in its companion code
+the parameters above, and the rank PIdeg² of B over its center. For C that
+manuscript leaves the degree open among n, 3n and 9n, with n = lcm(3, ord λ³);
+the paper determines it, PIdeg C(p, h) = 9·ord(λ³) (Corollary 11.18), and the
+report gives this value, says which of the three it is, and checks that
+PIdeg²/|Oz(B)| = 27, the degree [Q0 : Z0] of Corollary 11.18. The other formulas
+are taken from the manuscript, as implemented in its companion code
 ([helbertvenegas/Primitivity-](https://github.com/helbertvenegas/Primitivity-),
 version 0.3.0), and they are not recomputed here, with one exception: for D and
 G the PI degree is also computed, as √[Z^4 : Λ] with Λ the central lattice of
@@ -91,7 +96,7 @@ points. As a consistency check, every report tests |Oz(B)| ≤ PIdeg²: at the
 sample points the elements of Oz(B) are conjugations by normal elements (check
 08), and the K-span of these normal elements has dimension |Oz(B)| over the
 fraction field K of the center, inside a division algebra of dimension PIdeg²
-over K. For C the report keeps only the possible values that pass this test.
+over K.
 
 In a notebook, `explore_panel.py` shows the same data as a page and adds the
 panel (it needs `ipywidgets`, which Colab has):
@@ -106,8 +111,8 @@ x1, x2, y1, y2 = pt.gens; print(y2 * x2, pt.is_central(x1))
 
 ## What is checked
 
-Numbers of theorems, tables and equations refer to the manuscript version of
-December 2026.
+Numbers of theorems, tables and equations refer to the final manuscript version
+of 17 December 2026 (they are the same as in the version of 3 December 2026).
 
 | Paper | Script | Method |
 |---|---|---|
@@ -164,11 +169,11 @@ Lemma 11.19 and the values of Remark 11.21.
   hold over ℂ, so Oz(B) is determined at that parameter point; two primes are
   used. Only the sampled parameters are tested.
 * **Not checked**: the PI property and the PI degrees (taken from the earlier
-  paper on the PI property), statements about members that are not PI, the
-  invariant factors of Oz(K), the fixed rings of ozone groups (Proposition
-  11.9, Corollary 11.38, Proposition 11.40), and the crossed-product criteria
-  inside the proofs for M, N, O, P, W and Z, which are checked only through
-  their consequences.
+  paper on the PI property, and for C from Corollary 11.18), statements about
+  members that are not PI, the invariant factors of Oz(K), the fixed rings of
+  ozone groups (Proposition 11.9, Corollary 11.38, Proposition 11.40), and the
+  crossed-product criteria inside the proofs for M, N, O, P, W and Z, which are
+  checked only through their consequences.
 
 ## Conventions
 

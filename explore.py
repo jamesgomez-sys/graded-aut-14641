@@ -33,10 +33,12 @@ otherwise it is printed as [n], its value in F_P.
 
 The PI degree is the one given by the formulas of the PI manuscript (J. Gómez
 and H. Venegas, Polynomial identities and primitivity in double extension
-regular algebras of type (14641)); for C that manuscript leaves it open among
-three values.  For D and G it is also computed here, as sqrt([Z^4 : Λ]) for
-the lattice of the quantum torus of Lemma 11.19, and the two are compared.  At
-every point the report checks |Oz(B)| <= PIdeg^2 = rank of B over its center.
+regular algebras of type (14641)).  For C that manuscript leaves it open among
+n, 3n and 9n, n = lcm(3, ord λ³); the paper determines it, PIdeg = 9·ord(λ³)
+(Corollary 11.18), and the report says which of the three values this is.  For
+D and G it is also computed here, as sqrt([Z^4 : Λ]) for the lattice of the
+quantum torus of Lemma 11.19, and the two are compared.  At every point the
+report checks |Oz(B)| <= PIdeg^2 = rank of B over its center.
 
 From Python: compute(name, params) returns a Result (print_report writes it,
 explore_panel renders it in a notebook), and point(name, params) gives the
@@ -300,7 +302,8 @@ PI_SOURCE = ("J. Gómez and H. Venegas, Polynomial identities and primitivity in
 # The PI degrees of the PI manuscript, written in the parameters of the explorer.
 PI_FORMULAS = {
     "B": "8·ord(h⁴)",
-    "C": "open: n, 3n or 9n, with n = lcm(3, ord λ³)",
+    "C": "9·ord(λ³), by Corollary 11.18 (the PI manuscript leaves n, 3n or 9n, "
+         "n = lcm(3, ord λ³))",
     "D": "N²/gcd(N, 2r(r+w)), where p = ζ_N^r, h = ζ_N^w, N = lcm(2, ord p, ord h)",
     "G": "N²/gcd(N, 2r(r+w)), where p = ζ_N^r, h = ζ_N^w, N = lcm(ord p, ord h)",
     "E": "8·ord(s²)",
@@ -334,9 +337,10 @@ def _lcm(*xs):
 
 def manuscript_pi_degree(name, point, spec, C):
     """The PI degree given by the PI manuscript at this point, or for C the list of its
-    possible values (the exact one is open there).  point: the parameters of B over F_P;
-    spec: the parameters of the explorer.  All the quantities are roots of unity, and the
-    order of an element of F_P is its order as a root of unity."""
+    possible values (the exact one is open there; see paper_pi_degree_C).  point: the
+    parameters of B over F_P; spec: the parameters of the explorer.  All the quantities
+    are roots of unity, and the order of an element of F_P is its order as a root of
+    unity."""
     F, P = C.F, C.P
     v = {str(s): x % P for s, x in point.items()}
     o = lambda x: F.order(x % P)  # noqa: E731
@@ -381,6 +385,16 @@ def manuscript_pi_degree(name, point, spec, C):
         n = _lcm(3, o(3 * (2 * p + 1) * pow(h, 3, P)))
         return [n, 3 * n, 9 * n]
     raise KeyError(name)
+
+
+def paper_pi_degree_C(point, C):
+    """(k, PIdeg) for C at this point: PIdeg C(p, h) = 9k with k = ord(λ³), where
+    λ = h/h0, h0 = (2p+1)/3, so that λ³ = 3(2p+1)h³ (Corollary 11.18)."""
+    F, P = C.F, C.P
+    v = {str(s): x % P for s, x in point.items()}
+    p, h = v["p"], v["h"]
+    k = F.order(3 * (2 * p + 1) * pow(h, 3, P) % P)
+    return k, 9 * k
 
 
 class MatchedField(PrimeField):
@@ -847,7 +861,12 @@ def compute(name, params="", primes=LARGE_PRIMES[:2], show_center=True, list_ele
     # the quantum torus of Lemma 11.19 (computed here) ---------------------------------
     formula = manuscript_pi_degree(name, pt1, spec1, C1)
     res.pi = {"formula": PI_FORMULAS[name], "source": "PI manuscript"}
-    if isinstance(formula, list):
+    if name == "C":                 # open in the PI manuscript, given by Corollary 11.18
+        k, degree = paper_pi_degree_C(pt1, C1)
+        res.pi_degree = degree
+        res.pi.update(source="Corollary 11.18", k=k, candidates=formula,
+                      in_candidates=degree in formula)
+    elif isinstance(formula, list):
         res.pi.update(candidates=formula, possible=formula)
     else:
         res.pi_degree = formula
@@ -892,6 +911,9 @@ def compute(name, params="", primes=LARGE_PRIMES[:2], show_center=True, list_ele
                   gamma_classes=len({gi for *_, gi in S}), paper_order=E1["order"])
     if res.pi_degree is not None:
         res.pi["oz_bound"] = len(S) <= res.pi_degree ** 2
+        if name == "C":             # (PIdeg B)^2 / |Oz(B)| = [Q0 : Z0] = 27 (Corollary 11.18)
+            q, r = divmod(res.pi_degree ** 2, len(S))
+            res.pi["ratio"] = q if r == 0 else res.pi_degree ** 2 / len(S)
     elif res.pi.get("candidates"):
         res.pi["possible"] = [d for d in res.pi["candidates"] if d * d >= len(S)]
     cls = {oz.key_bd((a, b)): gi for a, b, gi in S}
@@ -943,12 +965,19 @@ def pi_text(res):
             lines.append(f"PI degree: sqrt([Z^4 : Λ]) = {pi['lattice']} (quantum torus of "
                          f"Lemma 11.19); the formula of the PI manuscript gives "
                          f"{pi['manuscript']}: {'agrees' if pi['agrees'] else 'DIFFERS'}")
+        elif pi.get("source") == "Corollary 11.18":
+            lines.append(f"PI degree: 9·ord(λ³) = 9·{pi['k']} = {res.pi_degree} (Corollary 11.18)")
+            lines.append(f"  the PI manuscript leaves {_one_of(pi['candidates'])} (n = lcm(3, ord λ³)); "
+                         f"{res.pi_degree} is {'one of them' if pi['in_candidates'] else 'NOT one of them'}")
         else:
             lines.append(f"PI degree: {res.pi_degree} (formula of the PI manuscript: "
                          f"{pi['formula']})")
         lines.append(f"  rank of B over Z(B) = PIdeg² = {res.rank}")
         if "oz_bound" in pi:
             lines.append(f"  |Oz(B)| <= PIdeg²: {'yes' if pi['oz_bound'] else 'NO'}")
+        if "ratio" in pi:
+            lines.append(f"  PIdeg²/|Oz(B)| = {pi['ratio']}; Corollary 11.18: [Q0 : Z0] = 27: "
+                         f"{'agrees' if pi['ratio'] == 27 else 'DIFFERS'}")
     elif pi.get("candidates"):
         lines.append(f"PI degree: open in the PI manuscript, one of "
                      f"{', '.join(map(str, pi['candidates']))} ({pi['formula']})")

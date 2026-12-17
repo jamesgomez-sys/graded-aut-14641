@@ -178,12 +178,21 @@ def report_html(res):
                                       f"quantum torus of Lemma 11.19 (computed here)"))
             rows.append(("PI degree by the formula of the PI manuscript",
                          f"{pi['manuscript']}: {pi['formula']}", pi["agrees"]))
+        elif pi.get("source") == "Corollary 11.18":
+            rows.append(("PI degree", f"{res.pi_degree} = 9·ord(λ³) = 9·{pi['k']} (Corollary 11.18)"))
+            rows.append(("possible values left by the PI manuscript",
+                         f"{ex._one_of(pi['candidates'])} (n = lcm(3, ord λ³)): {res.pi_degree} is "
+                         f"{'one of them' if pi['in_candidates'] else 'not one of them'}",
+                         pi["in_candidates"]))
         else:
             rows.append(("PI degree", f"{res.pi_degree}, by the formula of the PI manuscript: "
                                       f"{pi['formula']}"))
         rows.append(("rank of B over Z(B) = PIdeg²", f"{res.rank}"))
         if "oz_bound" in pi:
             rows.append(("|Oz(B)| ≤ PIdeg²", f"{o['order']} ≤ {res.rank}", pi["oz_bound"]))
+        if "ratio" in pi:
+            rows.append(("PIdeg²/|Oz(B)| = [Q₀ : Z₀] = 27 (Corollary 11.18)",
+                         f"{res.rank}/{o['order']} = {pi['ratio']}", pi["ratio"] == 27))
     elif pi.get("candidates"):
         rows.append(("PI degree", f"open in the PI manuscript: one of "
                                   f"{', '.join(map(str, pi['candidates']))} ({pi['formula']})"))
@@ -320,7 +329,8 @@ def catalog_rows():
 
 
 CATALOG_HEAD = ("Family", "Parameters (Table 8)", "PI points: parameters of Section 11",
-                "PI degree (PI manuscript)", "Calabi–Yau (Table 3)", "order of Γ (Table 5)")
+                "PI degree (PI manuscript; C: Corollary 11.18)", "Calabi–Yau (Table 3)",
+                "order of Γ (Table 5)")
 
 
 def catalog_markdown():
